@@ -1,66 +1,80 @@
 (ns skklsp.subr
   (:require
-   [clojure.data.json :as json])
+   [clojure.data.json :as json]
+   [clojure.string :as str])
   (:import
-   [java.io InputStream OutputStream]
-   [java.nio ByteBuffer]))
+   [java.io ByteArrayOutputStream EOFException InputStream OutputStream]
+   [java.nio ByteBuffer]
+   [java.nio.charset StandardCharsets]))
 
-(defn input-stream-readline [^InputStream input-stream]
-  (->> (loop [b (. input-stream read)
-              accum []]
-         (cond
-           (< b 0) accum
-           (= b (byte \return)) (do (. input-stream read) ; drop \n
-                                    accum)
-           :else (recur (. input-stream read) (conj accum b))))
-       byte-array
-       String.))
+(def ^:private max-header-size (* 8 1024))
+(def ^:private max-body-size (* 16 1024 1024))
 
-(defn byte-buffer-readline [^ByteBuffer buffer]
-  (->> (loop [b (. buffer get)
-              accum []]
-         (cond
-           (< b 0) accum
-           (= b (byte \return)) (do (. buffer get) ; drop \n
-                                    accum)
-           :else (recur (. buffer get) (conj accum b))))
-       byte-array
-       String.))
+(defn- read-header-line [^InputStream in remaining]
+  (let [line (ByteArrayOutputStream.)]
+    (loop [used 0]
+      (when (> (+ used 2) remaining)
+        (throw (ex-info "LSP headers exceed 8 KiB" {})))
+      (let [b (.read in)]
+        (cond
+          (= -1 b)
+          (if (zero? used) nil (throw (EOFException. "Incomplete LSP header")))
 
-(defn header-parser [^ByteBuffer buffer]
-  (loop [args {}]
-    (let [inpt (byte-buffer-readline buffer)
-          [m k v] (re-matches #"(.*): *(.*)" inpt)]
-      (cond
-        (= "" inpt) args
-        (nil? m) (do (println "Unkown header form" inpt)
-                     args)
-        :else (recur (assoc args (keyword k) v))))))
+          (= 13 b)
+          (if (= 10 (.read in))
+            [(.toString line StandardCharsets/US_ASCII) (+ used 2)]
+            (throw (ex-info "LSP headers must end in CRLF" {})))
 
-(defn input-stream-read->string [^InputStream input-stream len]
-  (let [ary (byte-array len)]
-    (when-not (= -1 (. input-stream read ary))
-      (String. ary))))
+          (or (= 9 b) (<= 32 b 126))
+          (do (.write line b) (recur (inc used)))
 
-(defn byte-buffer-read->string [^ByteBuffer buffer len]
-  (let [ary (byte-array len)]
-    (when-not (= -1 (. buffer get ary))
-      (String. ary))))
+          :else
+          (throw (ex-info "Invalid byte in LSP header" {})))))))
 
-(defn serialize-json [m]
-  (let [m-str (json/write-str m)
-        _ (println "Serialized:" m-str)
-        m-bytes (. m-str getBytes)]
-    (format "Content-Length: %d\r\n\r\n%s" (count m-bytes) m-str)))
+(defn read-frame
+  "Read one LSP frame's raw body. Return nil only for EOF between frames."
+  ^bytes [^InputStream in]
+  (loop [remaining max-header-size
+         content-length nil]
+    (if-let [[line used] (read-header-line in remaining)]
+      (if (empty? line)
+        (if (some? content-length)
+          (let [body (.readNBytes in (int content-length))]
+            (when-not (= content-length (alength body))
+              (throw (EOFException. "Incomplete LSP body")))
+            body)
+          (throw (ex-info "Missing Content-Length header" {})))
+        (let [[_ field value] (re-matches #"([A-Za-z0-9-]+):[ \t]*(.*)" line)]
+          (when-not field
+            (throw (ex-info "Invalid LSP header" {})))
+          (if (re-matches #"(?i)content-length" field)
+            (let [value (str/trim value)
+                  length (when (re-matches #"[0-9]+" value) (parse-long value))]
+              (when (some? content-length)
+                (throw (ex-info "Duplicate Content-Length header" {})))
+              (when-not (and length (<= length max-body-size))
+                (throw (ex-info "Invalid Content-Length (expected 0 to 16 MiB)" {})))
+              (recur (- remaining used) length))
+            (recur (- remaining used) content-length))))
+      (when (< remaining max-header-size)
+        (throw (EOFException. "Incomplete LSP headers"))))))
+
+(defn read-json [^bytes body]
+  (let [decoder (.newDecoder StandardCharsets/UTF_8)
+        source (str (.decode decoder (ByteBuffer/wrap body)))]
+    (json/read-str source :key-fn keyword
+                   :extra-data-fn (fn [_ _] (throw (ex-info "Extra JSON data" {}))))))
 
 (defn str->bytes ^bytes [^String s]
-  (. s getBytes))
+  (.getBytes s StandardCharsets/UTF_8))
 
-(defn write-json [^OutputStream output-stream m]
-  (let [m-str (json/write-str m)
-        _ (println "Serialized:" m-str)]
-    (. output-stream write (-> m serialize-json str->bytes))
-    (. output-stream flush)))
+(defn serialize-json [message]
+  (let [body (json/write-str message :escape-unicode false)]
+    (str "Content-Length: " (alength (str->bytes body)) "\r\n\r\n" body)))
 
-(defn json-rpc-obj [m]
-  (assoc m :jsonrpc "2.0"))
+(defn write-json [^OutputStream out message]
+  (.write out (str->bytes (serialize-json message)))
+  (.flush out))
+
+(defn json-rpc-obj [message]
+  (assoc message :jsonrpc "2.0"))

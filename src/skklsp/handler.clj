@@ -1,86 +1,94 @@
 (ns skklsp.handler
   (:require
    [clojure.string :as str]
-   [skklsp.kana :as c.kana]
-   [skklsp.subr :as c.subr]))
+   [skklsp.dictionary :as dictionary]
+   [skklsp.kana :as kana]
+   [skklsp.subr :as subr]))
 
 (def PARSE_ERROR -32700)
 (def INVALID_REQUEST -32600)
 (def METHOD_NOT_FOUND -32601)
 (def INVALID_PARAMS -32602)
-(def INTERNAL_ERROR -32603)
+(def SERVER_NOT_INITIALIZED -32002)
 
-;; (def request-id (atom 0))
-;; (def input-queue (atom []))
+(def ^:private commands ["inputKey" "lookupCandidates"])
 
-(def state
-  "{:session-key {:request-id 0
-                  :input-queue []}}"
-  (atom {}))
+(defn error-response [id code message]
+  (subr/json-rpc-obj {:id id :error {:code code :message message}}))
 
-(defn initialize [{:keys [session-key]}]
-  (swap! state assoc session-key {:request-id 0
-                                  :input-queue []})
-  {:result
-   {:capabilities
-    {:executeCommandProvider
-     {:commands ["inputKey"]}}}})
+(defn- result-response [id result]
+  (subr/json-rpc-obj {:id id :result result}))
 
-(defn shutdown [_req]
-  {:result nil})
+(defn new-session []
+  {:phase :new :pending kana/empty-pending})
 
-(defn input-key [session-key key]
-  (let [prev-queue (get-in @state [session-key :input-queue])
-        prev-inpt (apply str prev-queue)
-        _ (println "input-key" prev-queue key)
-        _ (swap! state update-in [session-key :input-queue] conj key)
-        inpt-queue (get-in @state [session-key :input-queue])
-        inpt (apply str inpt-queue)
-        res (c.kana/kana-rule inpt)
-        candidate-count (if res
-                          1
-                          (->> c.kana/kana-rule
-                               (filter (fn [[key _]] (str/starts-with? key inpt)))
-                               (bounded-count 2)))]
-    (cond
-      (> candidate-count 1)
-      [{:command "insert" :arguments [key]}]
+(defn- one-key? [^String key]
+  (and (string? key)
+       (case (count key)
+         1 (not (Character/isSurrogate (.charAt key 0)))
+         2 (Character/isSurrogatePair (.charAt key 0) (.charAt key 1))
+         false)))
 
-      (> candidate-count 0)
-      (do
-        (swap! state assoc-in [session-key :input-queue] [])
-        [{:command "delete-backward" :arguments [(count prev-inpt)]}
-         {:command "insert" :arguments [res]}])
+(defn- execute-command [{:keys [pending] :as session} dictionary id {:keys [command arguments]}]
+  (case command
+    "inputKey"
+    (if (and (vector? arguments) (= 1 (count arguments)) (one-key? (first arguments)))
+      (let [[next-pending edits] (kana/input-key pending (first arguments))]
+        [(assoc session :pending next-pending) (result-response id edits)])
+      [session (error-response id INVALID_PARAMS "inputKey requires one character")])
 
-      :else
-      (do
-        (swap! state assoc-in [session-key :input-queue] [key])
-        [{:command "delete-backward" :arguments [(count prev-inpt)]}
-         {:command "insert" :arguments [key]}]))))
+    "lookupCandidates"
+    (if (and (vector? arguments) (= 1 (count arguments))
+             (string? (first arguments)) (not (str/blank? (first arguments))))
+      [session (result-response id (dictionary/lookup dictionary (first arguments)))]
+      [session (error-response id INVALID_PARAMS "lookupCandidates requires one non-blank reading")])
 
-(defn workspace--executeCommand [{:keys [params session-key]}]
-  (let [{:keys [command arguments]} params]
-    (case command
-      "inputKey"
-      (let [[key] arguments]
-        {:result (input-key session-key key)})
-      (do
-        (println "executeCommand" "unknown command" command)
-        nil))))
+    [session (error-response id INVALID_PARAMS "Unknown executeCommand command")]))
 
-(def handlers {"initialize" initialize
-               "shutdown" shutdown
-               "workspace/executeCommand" workspace--executeCommand})
+(defn- request-id? [id]
+  (or (nil? id) (string? id) (number? id)))
 
-(defn invoke [{:keys [id method] :as req}]
-  (let [fn (get handlers method)
-        {:keys [result error] :as res}
-        (if fn
-          (fn req)
-          {:error
-           {:code METHOD_NOT_FOUND
-            :message (str "Method not found: " method)}})]
-    (when (and res id)
-      (if error
-        (c.subr/json-rpc-obj {:id id :error error})
-        (c.subr/json-rpc-obj {:id id :result result})))))
+(defn invoke
+  "Handle one JSON-RPC message and return [next-session response exit-code].
+  Responses to valid notifications are suppressed."
+  [{:keys [phase] :as session} dictionary {:keys [id jsonrpc method params] :as request}]
+  (if-not (and (map? request) (= "2.0" jsonrpc) (string? method) (request-id? id))
+    [session (error-response (when (request-id? id) id) INVALID_REQUEST "Invalid Request")]
+    (let [request? (contains? request :id)
+          [next-session response exit-code]
+          (cond
+            (= "exit" method)
+            (if request?
+              [session (error-response id INVALID_REQUEST "exit must be a notification")]
+              [session nil (if (= :shutdown phase) 0 1)])
+
+            (= :shutdown phase)
+            [session (error-response id INVALID_REQUEST "Server has shut down")]
+
+            (= "initialize" method)
+            (cond
+              (not request?) [session]
+              (not= :new phase)
+              [session (error-response id INVALID_REQUEST "Already initialized")]
+              (not (or (nil? params) (map? params)))
+              [session (error-response id INVALID_PARAMS "initialize requires an object")]
+              :else
+              [(assoc session :phase :running)
+               (result-response id {:capabilities {:executeCommandProvider {:commands commands}}})])
+
+            (= :new phase)
+            [session (error-response id SERVER_NOT_INITIALIZED "Server not initialized")]
+
+            (= "shutdown" method)
+            (if request?
+              [(assoc session :phase :shutdown) (result-response id nil)]
+              [session])
+
+            (= "workspace/executeCommand" method)
+            (if (map? params)
+              (execute-command session dictionary id params)
+              [session (error-response id INVALID_PARAMS "executeCommand requires an object")])
+
+            :else
+            [session (error-response id METHOD_NOT_FOUND "Method not found")])]
+      [next-session (when request? response) exit-code])))
