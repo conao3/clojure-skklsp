@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/assets/banner.png" alt="clojure-skklsp: A Language Server that adds SKK Japanese input to any editor" width="880"></p>
+<p align="center"><img src="docs/assets/banner.png" alt="skklsp: A Language Server that adds SKK Japanese input to any editor" width="880"></p>
 
 <p align="center"><strong>A Language Server that adds SKK Japanese input to any editor</strong></p>
 
@@ -6,7 +6,7 @@
 
 <p align="center"><a href="#installation">Installation</a> | <a href="#usage">Usage</a> | <a href="#development">Development</a> | <a href="#license">License</a></p>
 
-<h1>clojure-skklsp</h1>
+<h1>skklsp</h1>
 
 An LSP (Language Server Protocol) server for SKK Japanese input method, written in Clojure.
 
