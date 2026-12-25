@@ -6,7 +6,17 @@
    [java.io BufferedReader IOException InputStreamReader]
    [java.nio.charset Charset]))
 
-(defn- candidates [body]
+(defn- okuri-ari?
+  "Only a kana stem followed by the okurigana's initial letter can own okuri blocks."
+  [reading]
+  (re-matches #"[^\x00-\x7F].*[a-z]" reading))
+
+(defn- expression?
+  "Lisp expressions start with ASCII after the parenthesis, unlike text such as (笑)."
+  [word]
+  (re-matches #"\([\x00-\x7F].+" word))
+
+(defn- candidates [reading body]
   (loop [[item & more] (str/split body #"/")
          okuri-block? false
          result []]
@@ -19,13 +29,13 @@
       okuri-block?
       (recur more (not= "]" item) result)
 
-      (and (str/starts-with? item "[") (not (str/ends-with? item "]")))
+      (and (okuri-ari? reading) (str/starts-with? item "[") (not (str/ends-with? item "]")))
       (recur more true result)
 
       :else
       (let [[word] (str/split item #";" 2)]
         (recur more false
-               (if (or (str/blank? word) (str/starts-with? word "("))
+               (if (or (str/blank? word) (expression? word))
                  result
                  (conj result word)))))))
 
@@ -36,14 +46,14 @@
       (when-not reading
         (throw (ex-info "Expected an SKK entry (reading /candidate/)" {:line number})))
       (try
-        (update dictionary reading (fnil into []) (candidates body))
+        (update dictionary reading (fnil into []) (candidates reading body))
         (catch clojure.lang.ExceptionInfo e
           (throw (ex-info (ex-message e) {:line number} e)))))))
 
 (defn- read-dictionary [path encoding dictionary]
   (try
     (with-open [reader (BufferedReader.
-                        (InputStreamReader. (io/input-stream path)
+                        (InputStreamReader. (io/input-stream (io/file path))
                                             (.newDecoder (Charset/forName encoding))))]
       (reduce (fn [result [number line]]
                 (add-line result number (if (= 1 number)

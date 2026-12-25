@@ -16,7 +16,9 @@
 (defn- process-frame [session entries body]
   (let [request (try
                   (subr/read-json body)
-                  (catch Exception _ ::parse-error))]
+                  (catch Exception _ ::parse-error)
+                  ;; The JSON reader recurses once per nesting level.
+                  (catch StackOverflowError _ ::parse-error))]
     (if (= ::parse-error request)
       [session (handler/error-response nil handler/PARSE_ERROR "Parse error")]
       (handler/invoke session entries request))))

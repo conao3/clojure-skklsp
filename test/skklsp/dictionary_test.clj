@@ -30,6 +30,26 @@
         (is (= ["送" "贈"] (dictionary/lookup entries "おくr")))
         (is (= [] (dictionary/lookup entries "unknown")))))))
 
+(deftest literal-parentheses-and-brackets
+  (with-dictionaries
+    [["わらい /笑い/(笑)/(concat \"a\\057b\")/(concat \"a;b\")/\nかっこ /(/)/()/[/「/[;half/]/\nおくr /送/[る/送/]/\n" "UTF-8"]]
+    (fn [paths]
+      (let [entries (dictionary/load-dictionaries paths "UTF-8")]
+        (is (= ["笑い" "(笑)"] (dictionary/lookup entries "わらい")))
+        (is (= ["(" ")" "()" "[" "「" "]"] (dictionary/lookup entries "かっこ")))
+        (is (= ["送"] (dictionary/lookup entries "おくr"))))))
+  (with-dictionaries [["おくr /送/[る/送/\n" "UTF-8"]]
+    (fn [paths]
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #":1: Unclosed okuri block"
+                            (dictionary/load-dictionaries paths "UTF-8"))))))
+
+(deftest dictionary-paths-are-never-urls
+  (with-dictionaries [["かな /仮名/\n" "UTF-8"]]
+    (fn [[path]]
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"Cannot read dictionary"
+                            (dictionary/load-dictionaries [(str (.toURL (.toURI (io/file path))))]
+                                                          "UTF-8"))))))
+
 (deftest euc-jp-dictionary
   (with-dictionaries [["かな /仮名/\n" "EUC-JP"]]
     (fn [paths]

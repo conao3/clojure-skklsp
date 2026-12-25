@@ -122,6 +122,18 @@
     (is (= 1 (core/serve (input-stream wire) out)))
     (is (= [{:command "insert" :arguments ["n"]}] (:result (second (responses out)))))))
 
+(deftest unanswerable-requests-keep-the-session-alive
+  (let [out (ByteArrayOutputStream.)
+        large-id (bigint (apply str (repeat 400 "9")))
+        frame (fn [body] (str "Content-Length: " (count body) "\r\n\r\n" body))
+        wire (str (frame (apply str (repeat 200000 "[")))
+                  (frame "{\"jsonrpc\":\"2.0\",\"id\":1e400,\"method\":\"initialize\"}")
+                  (subr/serialize-json (request large-id "initialize")))]
+    (is (zero? (core/serve (input-stream wire) out)))
+    (let [messages (responses out)]
+      (is (= [nil nil large-id] (mapv :id messages)))
+      (is (= [-32700 -32600 nil] (mapv #(get-in % [:error :code]) messages))))))
+
 (deftest cli-options-and-error-channel
   (is (= {:paths ["one" "two"] :encoding "euc-jp" :transport :tcp :port 0}
          (core/parse-options ["--dictionary" "one" "--dictionary" "two"

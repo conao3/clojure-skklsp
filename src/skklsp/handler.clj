@@ -46,7 +46,9 @@
     [session (error-response id INVALID_PARAMS "Unknown executeCommand command")]))
 
 (defn- request-id? [id]
-  (or (nil? id) (string? id) (number? id)))
+  (or (nil? id) (string? id)
+      ;; JSON has no representation for the infinity read from an overflowing number.
+      (and (number? id) (not (and (double? id) (infinite? id))))))
 
 (defn invoke
   "Handle one JSON-RPC message and return [next-session response exit-code].

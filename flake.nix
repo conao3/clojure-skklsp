@@ -37,6 +37,8 @@
           native = cljpkgs.mkGraalBin {
             cljDrv = jar;
             src = "${jar.lib}/${jar.artifactId}-${jar.version}.jar";
+            # EUC-JP dictionaries need a charset outside the native-image defaults.
+            extraNativeImageBuildArgs = [ "-H:+AddAllCharsets" ];
           };
         };
 
