@@ -1,0 +1,27 @@
+{
+  "base": "b1b58f0e15f295497a5ac62549a79b795332fe71",
+  "command": "clojure -M:test",
+  "environment": "Linux, OpenJDK 21.0.13, CLI 1.12.0.1530, Clojure 1.12.8, Kaocha 1.91.1392",
+  "method": "10 sequential full suites in fresh JVMs after one setup run, warm Maven and classpath caches. Python perf_counter_ns around subprocess including startup and exit.",
+  "wall_ns": [
+    3035031356,
+    2656700962,
+    2744382315,
+    2636103971,
+    2520573443,
+    2588531141,
+    2696502236,
+    2399156064,
+    2573389793,
+    2678230239
+  ],
+  "median_seconds": 2.6464024665,
+  "each_run": {
+    "tests": 19,
+    "assertions": 161,
+    "failures": 0,
+    "errors": 0,
+    "exit": 0
+  },
+  "observed_flakes": []
+}

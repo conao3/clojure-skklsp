@@ -1,0 +1,52 @@
+{
+  "base": "b1b58f0e15f295497a5ac62549a79b795332fe71",
+  "stage": 1,
+  "findings": [
+    {
+      "id": "F1",
+      "kind": "input bug",
+      "location": "src/skklsp/kana.clj:120-136",
+      "reproduce": "Type nny! in standard mode.",
+      "observed": "んny!",
+      "expected": "んy!",
+      "evidence": "nn emits ん and hides the second n. After y the pending text is ny but only y is visible. Fallback on ! copies the hidden first character too. nnyk likewise yields んnyk. Preserve the successful nnya -> んにゃ path."
+    },
+    {
+      "id": "F2",
+      "kind": "session state bug",
+      "location": "src/skklsp/handler.clj:95-102",
+      "reproduce": "After initialize send workspace/executeCommand inputKey with arguments [\"k\"] and no id. Then request inputKey [\"a\"] with id 1.",
+      "observed": "No response for k, but the next result deletes one character and inserts か.",
+      "expected": "Ignore the request-only method when there is no id. The next result should only insert あ.",
+      "evidence": "invoke returns a pending visible k even though its insert was suppressed. The client can lose the character before its cursor. Check request? before updating composition."
+    },
+    {
+      "id": "F3",
+      "kind": "literal input inconsistency",
+      "location": "src/skklsp/engine.clj:26,112-117",
+      "reproduce": "In standard mode type q/かな followed by Return, without selecting a candidate.",
+      "observed": "▽かな becomes カナ.",
+      "expected": "Commit the literal かな shown in abbreviation mode.",
+      "evidence": "Abbreviation display and exact lookup preserve the literal. Return applies script conversion to all stages. With the engine test dictionary Space selects 仮名 for the same literal. Confirm intended non-ASCII abbreviation semantics."
+    },
+    {
+      "id": "F4",
+      "kind": "redundant mappings",
+      "location": "src/skklsp/kana.clj:49,76",
+      "reproduce": "Select fu and wo from (kana/compile kana/basic-rule).",
+      "observed": "fu already maps to ふ and wo to を.",
+      "expected": "Removing only the identical fu entry in extended-rules and wo in the AZIK overlay leaves both public profiles unchanged.",
+      "evidence": "The later literals overwrite equal values in merge. Keep both keys in the compiled tables."
+    },
+    {
+      "id": "F5",
+      "kind": "unused direct dependencies",
+      "location": "deps.edn:5-8",
+      "reproduce": "Remove only the tools.logging, core.match and byte-streams jar paths from the resolved test classpath and run clojure.main -m kaocha.runner.",
+      "observed": "19 tests, 161 assertions, 0 failures. No references in src, test, dev, resources or flake.nix.",
+      "expected": "Review these three direct declarations for removal.",
+      "evidence": "This isolates the three jars only. Transitive jars remained available. Re-resolve and check native-image separately before any dependency change."
+    }
+  ],
+  "test_review": {"namespaces": 4, "vacuous": [], "duplicates": [], "unnecessary_sleeps": [], "victim_sleeps_flagged": 0}
+}

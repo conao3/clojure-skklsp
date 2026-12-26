@@ -1,0 +1,62 @@
+b1b58f0e15f295497a5ac62549a79b795332fe71 | ns-publics sorted by namespace and name
+
+skklsp.core
+-main ([& args])
+accept-input ([server] [{:keys [server-socket], :as server} entries])
+connection-close ([{:keys [server-socket clients]}])
+connection-open? ([{:keys [server-socket]}])
+parse-options ([args])
+run ([args in out])
+serve ([in out] [in out entries])
+start-server ([port])
+
+skklsp.dictionary
+load-dictionaries ([paths encoding])
+lookup ([dictionary reading] [dictionary reading suffix])
+
+skklsp.engine
+initial ([profile])
+input-key ([state entries key])
+
+skklsp.handler
+INVALID_PARAMS -32602
+INVALID_REQUEST -32600
+METHOD_NOT_FOUND -32601
+PARSE_ERROR -32700
+SERVER_NOT_INITIALIZED -32002
+error-response ([id code message])
+invoke ([{:keys [phase], :as session} dictionary {:keys [id jsonrpc method params], :as request}])
+new-session ([])
+
+skklsp.kana
+basic-rule [data var]
+compile ([{:keys [compiler], :as rule}])
+edits ([before after])
+empty-pending [data var]
+finish ([pending])
+input-key ([pending key])
+kana-rule [data var]
+profiles [data var]
+rule-b [data var]
+step ([{:keys [rules prefixes], :as profile} {:keys [text visible], :as pending} key])
+table-compiler ([{:keys [first branch table]}])
+visible-text ([{:keys [text visible]}])
+
+skklsp.subr
+json-rpc-obj ([message])
+read-frame ([in])
+read-json ([body])
+serialize-json ([message])
+str->bytes ([s])
+write-json ([out message])
+
+CLI (skklsp.core/-main)
+  [-h | --help] [--stdio | --tcp PORT] [--dictionary PATH]... [--dictionary-encoding UTF-8|EUC-JP]
+  Defaults stdio and UTF-8. TCP binds loopback, port 0 through 65535.
+Wire
+  Content-Length framed UTF-8 JSON-RPC 2.0. Header limit 8192 bytes, body limit 16777216 bytes.
+  initialize(params.initializationOptions.profile = standard | azik) -> capabilities.executeCommandProvider.commands
+  workspace/executeCommand(command=inputKey, arguments=[one Unicode scalar]) -> ordered edit array
+    delete-backward [code point count], insert [text]
+  workspace/executeCommand(command=lookupCandidates, arguments=[nonblank reading]) -> ordered literal string array
+  shutdown -> null, exit notification -> status 0 after shutdown, otherwise 1
