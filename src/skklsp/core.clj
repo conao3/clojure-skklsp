@@ -9,6 +9,8 @@
    [java.net InetAddress InetSocketAddress ServerSocket Socket SocketException])
   (:gen-class))
 
+(set! *warn-on-reflection* true)
+
 (defn- diagnostic [message]
   (binding [*out* *err*]
     (println message)))

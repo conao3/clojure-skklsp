@@ -6,6 +6,8 @@
    [java.io BufferedReader IOException InputStreamReader]
    [java.nio.charset Charset]))
 
+(set! *warn-on-reflection* true)
+
 (defn- okuri-ari?
   "Only a kana stem followed by the okurigana's initial letter can own okuri blocks."
   [reading]
@@ -16,28 +18,27 @@
   [word]
   (re-matches #"\([\x00-\x7F].+" word))
 
-(defn- candidates [reading body]
+(defn- add-candidates [dictionary reading body]
   (loop [[item & more] (str/split body #"/")
-         okuri-block? false
-         result []]
+         suffix nil
+         entries (update dictionary reading (fnil identity []))]
     (cond
       (nil? item)
-      (if okuri-block?
-        (throw (ex-info "Unclosed okuri block" {}))
-        result)
+      (if suffix (throw (ex-info "Unclosed okuri block" {})) entries)
 
-      okuri-block?
-      (recur more (not= "]" item) result)
+      (and suffix (= "]" item))
+      (recur more nil entries)
 
-      (and (okuri-ari? reading) (str/starts-with? item "[") (not (str/ends-with? item "]")))
-      (recur more true result)
+      (and (nil? suffix) (okuri-ari? reading) (str/starts-with? item "[") (not (str/ends-with? item "]")))
+      (recur more (subs item 1) entries)
 
       :else
-      (let [[word] (str/split item #";" 2)]
-        (recur more false
+      (let [[word] (str/split item #";" 2)
+            index (if suffix [reading suffix] reading)]
+        (recur more suffix
                (if (or (str/blank? word) (expression? word))
-                 result
-                 (conj result word)))))))
+                 entries
+                 (update entries index (fnil conj []) word)))))))
 
 (defn- add-line [dictionary number line]
   (if (or (str/blank? line) (str/starts-with? line ";"))
@@ -46,7 +47,7 @@
       (when-not reading
         (throw (ex-info "Expected an SKK entry (reading /candidate/)" {:line number})))
       (try
-        (update dictionary reading (fnil into []) (candidates reading body))
+        (add-candidates dictionary reading body)
         (catch clojure.lang.ExceptionInfo e
           (throw (ex-info (ex-message e) {:line number} e)))))))
 
@@ -76,5 +77,10 @@
                            {} paths)]
     (update-vals dictionary #(into [] (distinct) %))))
 
-(defn lookup [dictionary reading]
-  (get dictionary reading []))
+(defn lookup
+  ([dictionary reading] (get dictionary reading []))
+  ([dictionary reading suffix]
+   (let [general (lookup dictionary reading)]
+     (if-let [preferred (get dictionary [reading suffix])]
+       (into [] (distinct) (concat preferred general))
+       general))))

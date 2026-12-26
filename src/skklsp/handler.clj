@@ -2,8 +2,11 @@
   (:require
    [clojure.string :as str]
    [skklsp.dictionary :as dictionary]
+   [skklsp.engine :as engine]
    [skklsp.kana :as kana]
    [skklsp.subr :as subr]))
+
+(set! *warn-on-reflection* true)
 
 (def PARSE_ERROR -32700)
 (def INVALID_REQUEST -32600)
@@ -20,7 +23,7 @@
   (subr/json-rpc-obj {:id id :result result}))
 
 (defn new-session []
-  {:phase :new :pending kana/empty-pending})
+  {:phase :new :engine (engine/initial "standard")})
 
 (defn- one-key? [^String key]
   (and (string? key)
@@ -29,12 +32,12 @@
          2 (Character/isSurrogatePair (.charAt key 0) (.charAt key 1))
          false)))
 
-(defn- execute-command [{:keys [pending] :as session} dictionary id {:keys [command arguments]}]
+(defn- execute-command [session dictionary id {:keys [command arguments]}]
   (case command
     "inputKey"
     (if (and (vector? arguments) (= 1 (count arguments)) (one-key? (first arguments)))
-      (let [[next-pending edits] (kana/input-key pending (first arguments))]
-        [(assoc session :pending next-pending) (result-response id edits)])
+      (let [[next-engine edits] (engine/input-key (:engine session) dictionary (first arguments))]
+        [(assoc session :engine next-engine) (result-response id edits)])
       [session (error-response id INVALID_PARAMS "inputKey requires one character")])
 
     "lookupCandidates"
@@ -57,6 +60,7 @@
   (if-not (and (map? request) (= "2.0" jsonrpc) (string? method) (request-id? id))
     [session (error-response (when (request-id? id) id) INVALID_REQUEST "Invalid Request")]
     (let [request? (contains? request :id)
+          profile (get-in params [:initializationOptions :profile] "standard")
           [next-session response exit-code]
           (cond
             (= "exit" method)
@@ -74,8 +78,10 @@
               [session (error-response id INVALID_REQUEST "Already initialized")]
               (not (or (nil? params) (map? params)))
               [session (error-response id INVALID_PARAMS "initialize requires an object")]
+              (not (contains? kana/profiles profile))
+              [session (error-response id INVALID_PARAMS "profile must be standard or azik")]
               :else
-              [(assoc session :phase :running)
+              [(assoc session :phase :running :engine (engine/initial profile))
                (result-response id {:capabilities {:executeCommandProvider {:commands commands}}})])
 
             (= :new phase)

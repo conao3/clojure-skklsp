@@ -7,6 +7,8 @@
    [java.nio ByteBuffer]
    [java.nio.charset StandardCharsets]))
 
+(set! *warn-on-reflection* true)
+
 (def ^:private max-header-size (* 8 1024))
 (def ^:private max-body-size (* 16 1024 1024))
 

@@ -20,7 +20,7 @@
 (defn- command [id command-name & args]
   (request id "workspace/executeCommand" {:command command-name :arguments (vec args)}))
 
-(defn- input-stream [source]
+(defn- input-stream ^ByteArrayInputStream [source]
   (ByteArrayInputStream. (subr/str->bytes source)))
 
 (defn- fragmented-stream [source]
@@ -117,8 +117,8 @@
              (mapv #(get-in % [:error :code]) messages)))))
   (let [out (ByteArrayOutputStream.)
         wire (apply str (map subr/serialize-json [(request 1 "initialize")
-                                                 (command 2 "inputKey" "n")
-                                                 (notification "exit")]))]
+                                                  (command 2 "inputKey" "n")
+                                                  (notification "exit")]))]
     (is (= 1 (core/serve (input-stream wire) out)))
     (is (= [{:command "insert" :arguments ["n"]}] (:result (second (responses out)))))))
 
@@ -146,3 +146,25 @@
       (is (= 1 (core/run [] (input-stream "Content-Length: -1\r\n\r\n") out))))
     (is (zero? (.size out)))
     (is (str/includes? (str err) "LSP framing error"))))
+
+(deftest conversion-over-lsp
+  (let [out (ByteArrayOutputStream.)
+        requests [(request 0 "initialize" {:initializationOptions {:profile "other"}})
+                  (request 1 "initialize" {:initializationOptions {:profile "azik"}})
+                  (command 2 "inputKey" "K")
+                  (command 3 "inputKey" "z")
+                  (command 4 "lookupCandidates" "かん")
+                  (command 5 "inputKey" " ")
+                  (command 6 "inputKey" "\r")]
+        wire (apply str (map subr/serialize-json requests))]
+    (is (zero? (core/serve (fragmented-stream wire) out {"かん" ["缶"]})))
+    (let [messages (responses out)]
+      (is (= -32602 (get-in messages [0 :error :code])))
+      (is (= ["▽k"] (get-in messages [2 :result 0 :arguments])))
+      (is (= ["缶"] (get-in messages [4 :result])))
+      (is (= [{:command "delete-backward" :arguments [3]}
+              {:command "insert" :arguments ["▼缶"]}]
+             (get-in messages [5 :result])))
+      (is (= [{:command "delete-backward" :arguments [2]}
+              {:command "insert" :arguments ["缶"]}]
+             (get-in messages [6 :result]))))))

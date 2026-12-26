@@ -1,0 +1,8 @@
+{
+  "resources": {
+    "includes": [
+      {"pattern": "clojure/version.properties"},
+      {"pattern": "data_readers[.]clj[c]?"}
+    ]
+  }
+}

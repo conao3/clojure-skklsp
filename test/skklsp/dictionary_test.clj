@@ -22,12 +22,13 @@
 
 (deftest dictionary-ordering-and-annotations
   (with-dictionaries
-    [["\uFEFF;; first\nかな /仮名;annotation/かな/仮名/\nおくr /送/[る/送/]/贈/\nかな /カナ/\n" "UTF-8"]
+    [["\uFEFF;; first\nかな /仮名;annotation/かな/仮名/\nおくr /送/[る/贈;note/送/]/贈/\nかな /カナ/\n" "UTF-8"]
      [";; second\nかな /仮名/佳奈/(concat \"ignored\")/\n" "UTF-8"]]
     (fn [paths]
       (let [entries (dictionary/load-dictionaries paths "UTF-8")]
         (is (= ["仮名" "かな" "カナ" "佳奈"] (dictionary/lookup entries "かな")))
         (is (= ["送" "贈"] (dictionary/lookup entries "おくr")))
+        (is (= ["贈" "送"] (dictionary/lookup entries "おくr" "る")))
         (is (= [] (dictionary/lookup entries "unknown")))))))
 
 (deftest literal-parentheses-and-brackets

@@ -1,6 +1,8 @@
 (ns skklsp.kana
   (:refer-clojure :exclude [compile]))
 
+(set! *warn-on-reflection* true)
+
 (defn compile [{:keys [compiler] :as rule}]
   (when-not (fn? compiler)
     (throw (ex-info "Kana rule is missing a compiler" {})))
@@ -42,7 +44,6 @@
            "r" ["らん" "らん" "りん" "るん" "れん" "ろん"]
            "w" ["わん" "わん" "うぃん" nil "うぇん" "うぉん"]}})
 
-
 (def ^:private extended-rules
   (merge
    {"shi" "し" "chi" "ち" "tsu" "つ" "fu" "ふ" "ji" "じ" "nn" "ん" "n'" "ん"}
@@ -64,46 +65,85 @@
 
 (def kana-rule (merge (compile basic-rule) extended-rules))
 
-(def ^:private prefixes
-  (into #{} (mapcat (fn [rule] (map #(subs rule 0 %) (range 1 (count rule)))))
-        (keys kana-rule)))
+(def ^:private azik-rule
+  (let [alternate (into {}
+                        (for [stem ["k" "h" "m" "n" "p"]
+                              vowel ["a" "u" "o"]]
+                          [(str stem "g" vowel) (kana-rule (str stem "y" vowel))]))
+        syllables (merge kana-rule alternate
+                         {"xa" "しゃ" "xi" "し" "xu" "しゅ" "xe" "しぇ" "xo" "しょ"
+                          "ca" "ちゃ" "ci" "ち" "cu" "ちゅ" "ce" "ちぇ" "co" "ちょ"
+                          "je" "じぇ" "wi" "うぃ" "we" "うぇ" "wo" "を"})]
+    (merge
+     syllables
+     (into {}
+           (for [stem ["k" "s" "t" "n" "h" "f" "m" "y" "r" "w" "g" "z" "d" "b" "p"
+                       "kg" "hg" "mg" "ng" "pg"
+                       "ky" "sy" "ty" "ny" "hy" "my" "ry" "gy" "zy" "by" "py" "x" "c" "j"]
+                 [key vowel ending] [["z" "a" "ん"] ["n" "a" "ん"] ["k" "i" "ん"]
+                                     ["j" "u" "ん"] ["d" "e" "ん"] ["l" "o" "ん"]
+                                     ["q" "a" "い"] ["h" "u" "う"] ["w" "e" "い"] ["p" "o" "う"]]
+                 :let [base (syllables (str stem vowel))]
+                 :when base]
+             [(str stem key) (str base ending)]))
+     (compile rule-b)
+     {"q" "ん" ";" "っ" ":" "ー" "nn" "ん" "mn" "もの"
+      "kt" "こと" "kr" "から" "km" "かも" "sr" "する" "st" "した"
+      "ss" "せい" "tt" "たち" "tr" "たら" "tm" "ため" "nt" "にち"
+      "ms" "ます" "mt" "また" "ds" "です" "dm" "でも" "dr" "である"
+      "fm" "ふむ" "fr" "ふる" "fp" "ふぉー" "wp" "うぉー" "yr" "よる"
+      "gr" "がら" "gt" "ごと" "ht" "ひと" "rr" "られ" "wr" "われ" "wt" "わた"
+      "sm" "しも" "tb" "たび" "dg" "だが" "mr" "まる" "zr" "ざる"
+      "nr" "なる" "nb" "ねば" "br" "ばら" "bt" "びと" "xt" "しゅつ"})))
 
-(defn- insert-text [value]
-  {:command "insert" :arguments [value]})
+(defn- profile [rules]
+  {:rules rules
+   :prefixes (into #{} (mapcat (fn [rule] (map #(subs rule 0 %) (range 1 (count rule)))))
+                   (keys rules))})
 
-(defn- replace-tail [length value]
-  (cond-> []
-    (pos? length) (conj {:command "delete-backward" :arguments [length]})
-    true (conj (insert-text value))))
+(def profiles {"standard" (profile kana-rule) "azik" (profile azik-rule)})
 
 (def empty-pending {:text "" :visible 0})
 
-(defn input-key
-  "Return [pending edits] for one key. Track how much romaji is visible in the client."
-  [{:keys [text visible]} key]
-  (cond
-    (and (= text "n") (zero? visible) (not (re-matches #"[aiueoy]" key)))
-    (input-key empty-pending key)
+(defn visible-text [{:keys [text visible]}]
+  (subs text (- (count text) visible)))
 
-    (and (= text key) (re-matches #"[bcdfghjkmprstz]" key) (prefixes key))
-    [{:text key :visible 1} (replace-tail 1 (str "っ" key))]
+(defn finish [pending]
+  (let [s (visible-text pending)]
+    (if (= "n" s) "ん" s)))
 
-    :else
-    (let [input (str text key)]
-      (loop [start 0]
-        (if (> start (count text))
-          [empty-pending [(insert-text key)]]
-          (let [suffix (subs input start)
-                tail-length (min visible (- (count text) start))]
-            (cond
-              (= "nn" suffix)
-              ;; A following vowel may still use the second n, as in konnichiha.
-              [{:text "n" :visible 0} (replace-tail tail-length "ん")]
+(defn step
+  "Return [remaining-pending completed-text]. A hidden second n can start the next syllable."
+  [{:keys [rules prefixes] :as profile} {:keys [text visible] :as pending} key]
+  (let [input (str text key)]
+    (cond
+      (and (= text "n") (zero? visible) (not (re-matches #"[aiueoy]" key)))
+      (step profile empty-pending key)
 
-              (contains? kana-rule suffix)
-              [empty-pending (replace-tail tail-length (kana-rule suffix))]
+      (= "nn" input) [{:text "n" :visible 0} "ん"]
+      (rules input) [empty-pending (rules input)]
+      (prefixes input) [{:text input :visible (inc visible)} ""]
 
-              (prefixes suffix)
-              [{:text suffix :visible (inc tail-length)} [(insert-text key)]]
+      (and (= text key) (re-matches #"[bcdfghjkmprstz]" key))
+      [pending "っ"]
 
-              :else (recur (inc start)))))))))
+      (empty? text) [empty-pending key]
+
+      :else
+      ;; Preserve an unmatched prefix and reconsider the longest possible suffix.
+      (let [rest-text (subs text 1)
+            [next-pending result] (step profile {:text rest-text :visible (count rest-text)} key)]
+        [next-pending (str (if (= text "n") "ん" (subs text 0 1)) result)]))))
+
+(defn edits
+  "Replace the client's previous preedit, measuring deletion in Unicode code points."
+  [^String before ^String after]
+  (let [append? (.startsWith after before)
+        added (if append? (subs after (count before)) after)]
+    (cond-> []
+      (not append?) (conj {:command "delete-backward" :arguments [(.codePointCount before 0 (count before))]})
+      (seq added) (conj {:command "insert" :arguments [added]}))))
+
+(defn input-key [pending key]
+  (let [[next-pending result] (step (profiles "standard") pending key)]
+    [next-pending (edits (visible-text pending) (str result (visible-text next-pending)))]))

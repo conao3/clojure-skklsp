@@ -28,7 +28,7 @@
   (is (= [{:text "ny" :visible 2} [{:command "insert" :arguments ["y"]}]]
          (kana/input-key {:text "n" :visible 1} "y")))
   (is (= [kana/empty-pending [{:command "delete-backward" :arguments [2]}
-              {:command "insert" :arguments ["にゃ"]}]]
+                              {:command "insert" :arguments ["にゃ"]}]]
          (kana/input-key {:text "ny" :visible 2} "a")))
   (doseq [[input expected] {"kana" "かな"
                             "sikaku" "しかく"
