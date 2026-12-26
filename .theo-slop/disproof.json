@@ -1,0 +1,126 @@
+{
+  "stage": 2,
+  "auditor_commit": "71e394d8d2e946ee1404b0aed362048da72a0603",
+  "base": "b1b58f0e15f295497a5ac62549a79b795332fe71",
+  "counts": {
+    "survived": 5,
+    "disproved": 2,
+    "vetoed": 0
+  },
+  "workflow_actions_lock_needed": false,
+  "findings": [
+    {
+      "id": "F1",
+      "verdict": "survived",
+      "title": "Hidden n leaks into unmatched input",
+      "location": "kana.clj:112-136, engine.clj:57-65",
+      "evidence": "Both kana-test/type-keys and engine-test/type-keys produced んny! and んnyk for nny! and nnyk. The second n is available to complete nnya (んにゃ), but after y only y is visible. Return commits んy. Fallback copies the first character of ny regardless of visibility. Preserve ordinary ny! and successful nnya while dropping only the hidden character on failure."
+    },
+    {
+      "id": "F2",
+      "verdict": "survived",
+      "title": "A silent key can delete unrelated text",
+      "location": "handler.clj:95-102, core.clj:28-43",
+      "evidence": "Sent framed initialize and inputKey requests through core/serve. An a alone inserts あ. A preceding k request inserts k before a replaces it with か. Without an id, k returns nothing yet a still deletes one code point and inserts か. The loop retains next-session even without a response. This violates the editor ownership rule in README.md. Guard command dispatch by id presence, preserving explicit null ids and exit notifications."
+    },
+    {
+      "id": "F3",
+      "verdict": "disproved",
+      "title": "Literal commit semantics are unproven",
+      "location": "engine.clj:22-28,112-117, dictionary.clj:80-87, README.md:75-83",
+      "evidence": "Reproduced q/かな displaying ▽かな, Space selecting ▼仮名 and either Return or Ctrl-J committing カナ without selection. Exact, case-sensitive matching holds. The active script also governs ordinary reading commits. The abbrev test covers ASCII commit and emoji erasure, neither of which distinguishes script policies. The documentation does not settle raw hiragana commit in katakana mode. Reject the proposed behavior change without a stronger contract."
+    },
+    {
+      "id": "F4",
+      "verdict": "survived",
+      "title": "Two private overrides are redundant",
+      "location": "kana.clj:24-31,49,66-78,100-105",
+      "evidence": "Compiled basic-rule gives fu = ふ and wo = を. Reloaded the source in memory after deleting only those two later pairs. Full equality held for kana-rule and profiles, including both prefix sets and generated AZIK rules. Keep both public keys, all compiler inputs and every public var."
+    },
+    {
+      "id": "F5",
+      "verdict": "survived",
+      "title": "Three direct dependencies are unused by project code",
+      "location": "deps.edn:5-8, Makefile, flake.nix, resources/META-INF/native-image",
+      "evidence": "No references to tools.logging, core.match or byte-streams in source, tests, dev, build hooks or native metadata. All tests passed without those jars or their extra transitive libraries. This verifies local JVM nonuse only. Before shipping removal, check downstream classpaths, regenerate deps-lock.json, run Kaocha and verify the Nix jar and native build. No downstream or packaging guarantee follows from the minimal run."
+    },
+    {
+      "id": "CI1",
+      "verdict": "disproved",
+      "title": "Maven cache savings remain unverified",
+      "location": ".github/workflows/ci.yml, ci-wins.md",
+      "evidence": "The sole job runs the suite once. setup-java has no cache and deps.edn is a possible key. The 7.8503 s difference compares a network fetch with local extraction. It omits remote restoration, misses and save time. No repeated Actions hit or job timing supports a verified win. Leave workflow and lock unchanged."
+    },
+    {
+      "id": "P1",
+      "verdict": "survived",
+      "title": "Long katakana composition exceeds the threshold",
+      "location": "engine.clj:14-17,22-28, input-key and 10wh.md",
+      "evidence": "The private script helper runs on both reading displays. Repeated the harness with alternating AB and BA order. All UTF-16 units and every final state matched. Paired geometric speedup was 22.98x with a 95% interval lower endpoint of 18.21x. Limit the claim to the measured long reading. Preserve the identity path for other modes and the exact inclusive range. No short-input, transport or suite speedup established."
+    }
+  ],
+  "test_review": {
+    "tests": 19,
+    "assertions": 161,
+    "failures": 0,
+    "errors": 0,
+    "victim_sleeps": 0
+  },
+  "benchmark": {
+    "id": "P1",
+    "warmup_pairs": 6,
+    "order": "alternating AB/BA starting AB",
+    "original_candidate_ns": [
+      [
+        73533039,
+        2552250
+      ],
+      [
+        63789525,
+        6509424
+      ],
+      [
+        64178945,
+        2410920
+      ],
+      [
+        62845229,
+        3074798
+      ],
+      [
+        64671809,
+        2526732
+      ],
+      [
+        63115661,
+        3320946
+      ],
+      [
+        106789195,
+        2341858
+      ],
+      [
+        62634394,
+        3241498
+      ],
+      [
+        64469066,
+        2239444
+      ],
+      [
+        62454126,
+        3252443
+      ],
+      [
+        63132386,
+        2314036
+      ],
+      [
+        69491877,
+        3187527
+      ]
+    ],
+    "geometric_mean": 22.9766,
+    "lower_95": 18.2064
+  }
+}
