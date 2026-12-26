@@ -46,7 +46,7 @@
 
 (def ^:private extended-rules
   (merge
-   {"shi" "し" "chi" "ち" "tsu" "つ" "fu" "ふ" "ji" "じ" "nn" "ん" "n'" "ん"}
+   {"shi" "し" "chi" "ち" "tsu" "つ" "ji" "じ" "nn" "ん" "n'" "ん"}
    (into {}
          (for [[prefix values] [["g" ["が" "ぎ" "ぐ" "げ" "ご"]]
                                 ["z" ["ざ" "じ" "ず" "ぜ" "ぞ"]]
@@ -73,7 +73,7 @@
         syllables (merge kana-rule alternate
                          {"xa" "しゃ" "xi" "し" "xu" "しゅ" "xe" "しぇ" "xo" "しょ"
                           "ca" "ちゃ" "ci" "ち" "cu" "ちゅ" "ce" "ちぇ" "co" "ちょ"
-                          "je" "じぇ" "wi" "うぃ" "we" "うぇ" "wo" "を"})]
+                          "je" "じぇ" "wi" "うぃ" "we" "うぇ"})]
     (merge
      syllables
      (into {}
@@ -130,10 +130,12 @@
       (empty? text) [empty-pending key]
 
       :else
-      ;; Preserve an unmatched prefix and reconsider the longest possible suffix.
+      ;; Emit only a visible first character and reconsider the suffix.
       (let [rest-text (subs text 1)
             [next-pending result] (step profile {:text rest-text :visible (count rest-text)} key)]
-        [next-pending (str (if (= text "n") "ん" (subs text 0 1)) result)]))))
+        [next-pending (str (when (= visible (count text))
+                             (if (= text "n") "ん" (subs text 0 1)))
+                           result)]))))
 
 (defn edits
   "Replace the client's previous preedit, measuring deletion in Unicode code points."

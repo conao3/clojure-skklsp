@@ -29,6 +29,7 @@
 
 (deftest modes
   (doseq [[keys expected] {"kanji" "かんじ" "n!" "ん!" "nnka" "んか"
+                           "nnyka" "んyか" "nnya" "んにゃ"
                            "nyan\r" "にゃん" "qgakkouqkana" "ガッコウかな"
                            "lKaNa q/\nkana" "KaNa q/かな" "Kanaq" "カナ"
                            "qKana " "▼仮名" "qKana \rka" "仮名カ"

@@ -11,9 +11,14 @@
 (defn- reset-input [{:keys [profile mode]}]
   (assoc (initial profile) :mode mode))
 
-(defn- script [mode text]
+(defn- script [mode ^String text]
   (if (= mode :katakana)
-    (apply str (map #(if (<= 0x3041 (int %) 0x3096) (char (+ 96 (int %))) %) text))
+    (let [buf (.toCharArray text)]
+      (dotimes [i (alength buf)]
+        (let [c (int (aget buf i))]
+          (when (<= 0x3041 c 0x3096)
+            (aset buf i (char (+ 96 c))))))
+      (String. buf))
     text))
 
 (defn- selected [{:keys [candidates index suffix]}]

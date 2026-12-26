@@ -92,7 +92,7 @@
               [(assoc session :phase :shutdown) (result-response id nil)]
               [session])
 
-            (= "workspace/executeCommand" method)
+            (and request? (= "workspace/executeCommand" method))
             (if (map? params)
               (execute-command session dictionary id params)
               [session (error-response id INVALID_PARAMS "executeCommand requires an object")])

@@ -96,6 +96,16 @@
       (is (and (contains? (nth messages 8) :result) (nil? (:result (nth messages 8)))))
       (is (= -32600 (get-in (nth messages 9) [:error :code]))))))
 
+(deftest command-notifications-leave-input-unchanged
+  (let [wire (apply str (map subr/serialize-json
+                             [(request 0 "initialize")
+                              (dissoc (command 1 "inputKey" "k") :id)
+                              (command nil "inputKey" "a")]))
+        out (ByteArrayOutputStream.)]
+    (is (zero? (core/serve (input-stream wire) out)))
+    (is (= [{:jsonrpc "2.0" :id nil :result [{:command "insert" :arguments ["あ"]}]}]
+           (rest (responses out))))))
+
 (deftest rpc-validation-and-independent-sessions
   (let [out (ByteArrayOutputStream.)
         wire (apply str (map subr/serialize-json
